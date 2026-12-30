@@ -72,9 +72,14 @@ echo "::endgroup::"
 
 # --- build -----------------------------------------------------------------
 echo "::group::Build bindeb-pkg"
-# -d：跳过 dpkg 对交叉编译 target 架构 Build-Depends 的检查
-# （host 侧依赖已安装，arm64 的 libssl-dev 等不需要）
-DEB_BUILD_OPTIONS="parallel=$(nproc)" kbuild -j"$(nproc)" bindeb-pkg DPKG_FLAGS="-d"
+# LOCALVERSION= 空：避免 shallow clone（没有 tag）时被 setlocalversion 追加 "+"。
+# build profiles：不生成 linux-headers / -dbg 包，只保留 image（和 libc-dev）；
+#   headers 包的交叉重建要用到 target 架构的 libelf/libssl，这里用不到。
+# -d：跳过 dpkg 的 Build-Depends 检查（host 侧依赖已安装）。
+LOCALVERSION= \
+DEB_BUILD_OPTIONS="parallel=$(nproc)" \
+DEB_BUILD_PROFILES="pkg.linux-upstream.nokernelheaders pkg.linux-upstream.nokerneldbg" \
+  kbuild -j"$(nproc)" bindeb-pkg DPKG_FLAGS="-d"
 echo "::endgroup::"
 
 # --- collect ---------------------------------------------------------------

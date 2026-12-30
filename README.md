@@ -73,6 +73,11 @@ scripts/build.sh               打补丁 → olddefconfig → bindeb-pkg → 收
   被上游合入的补丁，否则会失败。
 - Free 计划 artifact 存储只有 500 MB，`linux-image` deb 通常上百 MB，注意
   保留天数（默认 30 天）或下载后删除旧 artifact。
+- shallow clone 没有 git tag 时，内核 `scripts/setlocalversion` 会给版本追加
+  `+`（与 `CONFIG_LOCALVERSION_AUTO` 无关）；脚本通过设置 `LOCALVERSION=`
+  避免。
+- 构建通过 `DEB_BUILD_PROFILES` 跳过 `linux-headers` / `-dbg` 包，只生成
+  `linux-image`（以及 `linux-libc-dev`），避免交叉编译时去重建 headers 包。
 
 ## 可选扩展（当前未实现）
 
