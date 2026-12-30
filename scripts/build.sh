@@ -34,6 +34,10 @@ git -C "$SRC" config user.email "kernel-ci@users.noreply.github.com"
 
 if [ -n "$PATCHES" ]; then
   for patch in $PATCHES; do
+    case "$patch" in
+      /*) ;;
+      *) patch="$ROOT/$patch" ;;
+    esac
     echo ">>> $(basename "$patch")"
     if head -n 1 "$patch" | grep -q '^From '; then
       # mbox（git format-patch 产物），git am 会直接提交
