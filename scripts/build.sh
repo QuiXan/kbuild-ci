@@ -72,7 +72,9 @@ echo "::endgroup::"
 
 # --- build -----------------------------------------------------------------
 echo "::group::Build bindeb-pkg"
-DEB_BUILD_OPTIONS="parallel=$(nproc)" kbuild -j"$(nproc)" bindeb-pkg
+# -d：跳过 dpkg 对交叉编译 target 架构 Build-Depends 的检查
+# （host 侧依赖已安装，arm64 的 libssl-dev 等不需要）
+DEB_BUILD_OPTIONS="parallel=$(nproc)" kbuild -j"$(nproc)" bindeb-pkg DPKG_FLAGS="-d"
 echo "::endgroup::"
 
 # --- collect ---------------------------------------------------------------
