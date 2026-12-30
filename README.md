@@ -36,10 +36,9 @@ scripts/build.sh               打补丁 → olddefconfig → bindeb-pkg → 收
 4. 下载 artifact，名字是 `linux-image-<config 名>-<短 sha>`，里面只有
    `linux-image-*.deb`。
 
-当前 `build.env` 的 `CONFIG` 指向本地构建用的
-`configs/trt-tl10_v7.1.3-r1-local.config`；仓库里还保留着
-`configs/trt-tl10_v7.1.3-r1_defconfig`（多启用了一些驱动/模块）。新增 config
-时把文件放进 `configs/`，改 `CONFIG` 一行即可；如果 `CONFIG` 指向的文件
+当前 `build.env` 的 `CONFIG` 指向
+`configs/trt-tl10_v7.1.3-r1_defconfig`（本地构建用的那份）。新增 config 时
+把文件放进 `configs/`，改 `CONFIG` 一行即可；如果 `CONFIG` 指向的文件
 不存在，CI 会跳过（绿色并显示 notice）。
 
 ## CI 做了什么
