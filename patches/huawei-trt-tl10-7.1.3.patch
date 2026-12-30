@@ -639,8 +639,8 @@ index b6ca57833..00c711297 100644
 +	tristate "Huawei TRT-TL10 BOE TD4100 5P5XA"
 +	default DRM_PANEL_MSM89X7_GENERATED
 +
- config DRM_PANEL_MOTOROLA_CEDRIC_NT35596_INX
- 	tristate "Motorola CEDRIC NT35596 INX"
+ config DRM_PANEL_LENOVO_TBX304X_JD9364_BOE
+ 	tristate "Lenovo TBX304X JD9364 BOE"
  	default DRM_PANEL_MSM89X7_GENERATED
 diff --git a/drivers/gpu/drm/panel/msm89x7-generated/Makefile b/drivers/gpu/drm/panel/msm89x7-generated/Makefile
 index 252d09b27..7c5e888f1 100644
@@ -648,9 +648,9 @@ index 252d09b27..7c5e888f1 100644
 +++ b/drivers/gpu/drm/panel/msm89x7-generated/Makefile
 @@ -1,3 +1,4 @@
 +obj-$(CONFIG_DRM_PANEL_HUAWEI_TRT_TL10_BOE_TD4100_5P5XA) += panel-huawei-trt-tl10-boe-td4100-5p5xa.o
- obj-$(CONFIG_DRM_PANEL_MOTOROLA_CEDRIC_NT35596_INX) += panel-motorola-cedric-nt35596-inx.o
- obj-$(CONFIG_DRM_PANEL_MOTOROLA_CEDRIC_NT35596_TIANMA) += panel-motorola-cedric-nt35596-tianma.o
- obj-$(CONFIG_DRM_PANEL_MOTOROLA_HANNAH_599_DJN) += panel-motorola-hannah-599-djn.o
+ obj-$(CONFIG_DRM_PANEL_LENOVO_TBX304X_JD9364_BOE) += panel-lenovo-tbx304x-jd9364-boe.o
+ obj-$(CONFIG_DRM_PANEL_LENOVO_TBX304X_NT35521S_BOE) += panel-lenovo-tbx304x-nt35521s-boe.o
+ obj-$(CONFIG_DRM_PANEL_LENOVO_TBX304X_NT35521S) += panel-lenovo-tbx304x-nt35521s.o
 diff --git a/drivers/gpu/drm/panel/msm89x7-generated/panel-huawei-trt-tl10-boe-td4100-5p5xa.c b/drivers/gpu/drm/panel/msm89x7-generated/panel-huawei-trt-tl10-boe-td4100-5p5xa.c
 new file mode 100644
 index 000000000..486e8bed7
