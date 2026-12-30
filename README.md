@@ -1,118 +1,81 @@
 # kbuild-ci
 
-用 GitHub Actions 编译 Linux 内核的「配方」仓库：**一个分支 = 一套构建配方**
-（上游内核 + 补丁 + .config），push 后自动拉取上游、应用补丁、用提交的 config
-编译，并把产物打包成 workflow artifact。
+用 GitHub Actions 编译 Linux 内核 Debian 镜像包的配方仓库。
 
-## 分支模型
-
-- `main`：模板和文档。`build.env` 留空，CI 会自动跳过，不会报红。
-- 其他分支：每个分支放一套配方，互不干扰，例如：
-
-| 分支 | 上游仓库 | 上游 ref |
-| --- | --- | --- |
-| `msm89x7/7.1.3` | `msm89x7-mainline/linux` | `msm89x7/7.1.3` |
-| `msm8916/7.0` | `msm8916-mainline/linux` | `wip/msm8916/7.0` |
-| `msm8953/master` | `msm8953-mainline/linux` | `master` |
-
-不同内核版本的 config 和补丁经常互不兼容，所以按分支隔离最省心；每个分支的
-`build.env` 可以指向不同的上游仓库和 ref。
-
-workflow 在哪个分支被 push，就用哪个分支里的 workflow。以后修改了 `main` 上的
-workflow/脚本，需要合回各 recipe 分支：
-
-```bash
-git switch msm89x7/7.1.3
-git merge main
-```
+只使用 `main` 分支；仓库里可以放**多个内核配置**和**多个补丁**，每次构建由
+`build.env` 指定上游仓库、用哪个 config、按什么顺序应用哪些补丁。CI 运行
+`make bindeb-pkg`，最终只上传生成的 `linux-image-*.deb`。
 
 ## 目录
 
 ```
+build.env                      本次构建的变量（上游、config、补丁列表、架构）
+build.env.example              示例
+configs/                       多个完整内核 .config，由 build.env 的 CONFIG 选一个
+patches/                       多个补丁，由 build.env 的 PATCHES 按顺序选择
+scripts/build.sh               打补丁 → olddefconfig → bindeb-pkg → 收集 image deb
 .github/workflows/kernel.yml   CI 入口
-scripts/build.sh               打补丁 → olddefconfig → 编译 → 收集产物
-build.env.example              配方示例，复制为 build.env 后修改
-build.env                      当前分支的配方；main 上为空
-configs/                       完整 kernel .config
-patches/                       补丁
 ```
 
-## 快速开始
+## build.env
 
-```bash
-# 1. 从 main 建 recipe 分支
-git switch -c msm89x7/7.1.3
-
-# 2. 写配方
-cp build.env.example build.env
-# 编辑 build.env（UPSTREAM_REPO / UPSTREAM_REF / CONFIG ...）
-
-# 3. 放 config 和补丁
-cp /path/to/.config configs/msm89x7.config
-cp /path/to/*.patch patches/
-
-# 4. 提交并 push
-git add build.env configs patches
-git commit -m "msm89x7: add 7.1.3 recipe"
-git push -u origin msm89x7/7.1.3
-```
-
-push 后 Actions 自动运行；之后只改 config、补丁或 `build.env` 也会重新编译。
-
-## build.env 字段
-
-| 字段 | 必填 | 说明 |
+| 变量 | 必填 | 说明 |
 | --- | --- | --- |
-| `UPSTREAM_REPO` | 是 | GitHub 仓库，格式 `owner/repo` |
+| `UPSTREAM_REPO` | 是 | 上游仓库：`owner/repo` 或 `https://github.com/owner/repo` |
 | `UPSTREAM_REF` | 否 | 分支 / tag / commit；留空用仓库默认分支 |
+| `CONFIG` | 是 | 其中一个 config 的路径，例如 `configs/msm89x7.config` |
+| `PATCHES` | 否 | 空格分隔的补丁路径，**按顺序应用，只应用这里列出的** |
 | `ARCH` | 否 | 默认 `arm64` |
 | `CROSS_COMPILE` | 否 | 交叉编译器前缀，如 `aarch64-linux-gnu-`；x86 留空 |
-| `CONFIG` | 是 | 完整 `.config` 相对仓库根的路径 |
-| `TARGETS` | 否 | `make` 目标，默认 `Image.gz modules dtbs` |
-| `ARTIFACTS` | 否 | 需要打包的产物，相对内核源码根，支持通配符 |
-| `PACKAGE_MODULES` | 否 | `1` 时额外生成 `modules.tar.gz`，默认 `0` |
 
-## CI 流程
+## 用法
 
-1. checkout 配方仓库的当前分支；
-2. 读取 `build.env`，为空则跳过；
-3. `actions/checkout` 拉取上游内核（shallow clone）；
-4. 清理 runner 磁盘、安装编译依赖；
-5. 按文件名顺序应用 `patches/` 下的补丁：
+1. 把完整 config 放进 `configs/`（可以放多个）；
+2. 编辑 `build.env` 的 `CONFIG` 和 `PATCHES`；
+3. commit 并 push 到 `main`，或在 Actions 页面手动 `workflow_dispatch`；
+4. 下载 artifact，名字是 `linux-image-<config 名>-<短 sha>`，里面只有
+   `linux-image-*.deb`。
+
+当前仓库还没有 config，`build.env` 指向的 `configs/msm89x7.config` 不存在时
+CI 会跳过（绿色并显示 notice）；放好 config 后下次 push 会自动开始编译。
+
+## CI 做了什么
+
+1. checkout 本仓库，读取 `build.env`，校验上游地址、config 和补丁文件；
+2. 用 `actions/checkout` 拉取上游内核（shallow clone）；
+3. 清理 runner 磁盘、安装编译和 Debian 打包依赖；
+4. 按 `PATCHES` 的顺序应用补丁：
    - `From ` 开头的 mbox 补丁用 `git am`；
-   - 其余用 `git apply --check` + `git apply`，冲突直接失败；
-6. 把 `CONFIG` 复制为 `.config`，跑 `make olddefconfig`，与提交版本的 diff
-   保存为 `out/config.diff`；
-7. `make -j$(nproc) <TARGETS>`；
-8. `PACKAGE_MODULES=1` 时 `modules_install`（strip 后）打成 `modules.tar.gz`；
-9. 把 `ARTIFACTS` 收集到 `out/`，上传 artifact，名字为
-   `kernel-<分支名>-<短 sha>`。
+   - 其他补丁用 `git apply`，应用后提交，保持工作区干净；
+   - 覆盖失败（冲突）直接让 CI 失败；
+5. 复制 `CONFIG` 为 `.config`，跑 `make olddefconfig`；与提交版本的 diff
+   会写进日志，并保存在 `config.diff`；
+6. `make -j$(nproc) bindeb-pkg`（带 `DEB_BUILD_OPTIONS=parallel=...`）；
+7. 从仓库根目录收集 `linux-image-*.deb`，排除 `-dbg_*`，上传 artifact。
 
 ## 产物
 
-- `out/` 下按 `ARTIFACTS` 收集的文件（保留相对路径）；
-- `out/config.submitted` 和（如果 olddefconfig 有改动）`out/config.diff`；
-- `out/modules.tar.gz`（开启 `PACKAGE_MODULES` 时）。
+- artifact 中只有 `linux-image-*.deb`；
+- 不上传 `linux-headers-*.deb`、`linux-libc-dev_*.deb`、`linux-image-*-dbg_*.deb`；
+- image 包里包含内核 Image、模块和 dtb（由内核自带的 Debian 打包规则决定）。
 
-## 注意与限制
+## 注意
 
-- GitHub 托管 runner 单 job 最长 **6 小时**，磁盘约 14 GB；workflow 会先删掉
-  .NET / Android SDK 等腾空间。**不要打开 `CONFIG_DEBUG_INFO` / BTF / LTO**，
-  否则体积和耗时可能爆掉。
-- 公开仓库标准 runner 免费；私有仓库按套餐消耗分钟数。
-- Free 计划 artifact 存储只有 500 MB，模块包较大时注意保留天数或只传
-  `Image.gz` / dtb / `.config` / `System.map`。
-- `make olddefconfig` 会为新增 Kconfig 符号补默认值，最终配置以 runner 里的
-  `.config` 为准；`out/config.diff` 可以看它改了什么。
-- 上游是私有仓库时，在仓库 Secrets 里加 `UPSTREAM_TOKEN`（有 `contents:read`
-  权限即可）。
-- 补丁按文件名排序应用，顺序敏感时用 `0001-xxx.patch` 这样的前缀。
-- 分支名可以带 `/`，artifact 名里的 `/` 会被替换成 `-`。
-- 需要更大机器时改 `runs-on`（自托管或 larger runner）。
+- 托管 runner 单 job 最长 **6 小时**、磁盘约 14 GB。不要打开
+  `CONFIG_DEBUG_INFO` / BTF / LTO，否则耗时和体积可能超出限制（`-dbg` 包
+  虽然不会被上传，但构建时仍然会生成并占用磁盘）。
+- 公开仓库标准 runner 免费；私有仓库消耗套餐分钟数。
+- 上游是私有仓库时，在仓库 Secrets 里加 `UPSTREAM_TOKEN`（`contents:read`）。
+- `make olddefconfig` 会为新增 Kconfig 符号补默认值；最终以 runner 里的
+  `.config` 为准。
+- 补丁顺序敏感时在 `PATCHES` 里按需要排序；不要在 `patches/` 里放一个已经
+  被上游合入的补丁，否则会失败。
+- Free 计划 artifact 存储只有 500 MB，`linux-image` deb 通常上百 MB，注意
+  保留天数（默认 30 天）或下载后删除旧 artifact。
 
 ## 可选扩展（当前未实现）
 
+- 多个 config 用 matrix 并行构建；
 - ccache 加速重复构建；
-- 传入 `Image.gz`-dtb / boot.img 打包步骤（mkbootimg、magiskboot）；
-- 把补丁放到单独的仓库，在 workflow 里额外 checkout 一次；
-- 单分支 + 多目录 / matrix（同一内核版本对应很多设备配置时更合适）。
+- 从另一个仓库拉取补丁；
+- 基于 `out/` 的 `.deb` 进一步打包 boot.img（mkbootimg / magiskboot）。

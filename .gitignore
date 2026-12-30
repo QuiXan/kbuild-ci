@@ -1,3 +1,6 @@
 /linux/
 /out/
-/modules_out/
+/config.diff
+/*.deb
+/*.buildinfo
+/*.changes

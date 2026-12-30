@@ -1,106 +1,110 @@
 #!/usr/bin/env bash
-# Build the kernel described by build.env.
-# Expects the upstream kernel checkout at ./linux and a clean out/ directory.
+# Build a Debian kernel image package (bindeb-pkg) from build.env.
+# Expects the upstream kernel checkout at ./linux.
 set -euo pipefail
 
 ROOT="${GITHUB_WORKSPACE:-$PWD}"
 SRC="$ROOT/linux"
 OUT="$ROOT/out"
-PATCH_DIR="$ROOT/patches"
 
 : "${ARCH:?ARCH is not set}"
 : "${CONFIG:?CONFIG is not set}"
 CROSS_COMPILE="${CROSS_COMPILE:-}"
-TARGETS="${TARGETS:-Image.gz modules dtbs}"
-ARTIFACTS="${ARTIFACTS:-System.map .config}"
-PACKAGE_MODULES="${PACKAGE_MODULES:-0}"
+PATCHES="${PATCHES:-}"
+
+CONFIG_PATH="$CONFIG"
+case "$CONFIG_PATH" in
+  /*) ;;
+  *) CONFIG_PATH="$ROOT/$CONFIG" ;;
+esac
 
 mkdir -p "$OUT"
+rm -f "$OUT"/*.deb
+rm -f "$ROOT"/linux-image-*.deb "$ROOT"/linux-headers-*.deb \
+      "$ROOT"/linux-libc-dev_*.deb "$ROOT"/*.buildinfo "$ROOT"/*.changes
 
 kbuild() {
   make -C "$SRC" ARCH="$ARCH" CROSS_COMPILE="$CROSS_COMPILE" "$@"
 }
 
 # --- patches ---------------------------------------------------------------
-echo "::group::Apply patches"
-if [ -d "$PATCH_DIR" ]; then
-  shopt -s nullglob
-  for patch in "$PATCH_DIR"/*.patch "$PATCH_DIR"/*.diff; do
-    echo ">>> applying $(basename "$patch")"
+echo "::group::Apply selected patches"
+git -C "$SRC" config user.name "kernel-ci"
+git -C "$SRC" config user.email "kernel-ci@users.noreply.github.com"
+
+if [ -n "$PATCHES" ]; then
+  for patch in $PATCHES; do
+    echo ">>> $(basename "$patch")"
     if head -n 1 "$patch" | grep -q '^From '; then
-      # mbox (git format-patch) series
-      git -C "$SRC" config user.name "kernel-ci"
-      git -C "$SRC" config user.email "kernel-ci@users.noreply.github.com"
+      # mbox（git format-patch 产物），git am 会直接提交
       git -C "$SRC" am "$patch"
     else
       git -C "$SRC" apply --check "$patch"
       git -C "$SRC" apply "$patch"
+      # 提交后工作区保持干净，方便后续 mbox 补丁和版本号计算
+      git -C "$SRC" add -A
+      git -C "$SRC" commit -q -m "Apply $(basename "$patch")"
     fi
   done
-  shopt -u nullglob
+else
+  echo "no patches selected in PATCHES"
 fi
 echo "::endgroup::"
 
 # --- config ----------------------------------------------------------------
 echo "::group::Configure"
-cp "$CONFIG" "$SRC/.config"
-cp "$CONFIG" "$OUT/config.submitted"
+cp "$CONFIG_PATH" "$SRC/.config"
 kbuild olddefconfig
-if diff -u "$CONFIG" "$SRC/.config" > "$OUT/config.diff"; then
+config_changed=0
+if diff -u "$CONFIG_PATH" "$SRC/.config" > "$ROOT/config.diff"; then
   echo "olddefconfig left the config unchanged"
-  rm -f "$OUT/config.diff"
+  rm -f "$ROOT/config.diff"
 else
-  echo "olddefconfig adjusted the submitted config (first 60 lines):"
-  head -n 60 "$OUT/config.diff" || true
+  config_changed=1
+  echo "olddefconfig adjusted the submitted config (first 80 lines):"
+  head -n 80 "$ROOT/config.diff" || true
 fi
 echo "::endgroup::"
 
 # --- build -----------------------------------------------------------------
-echo "::group::Compile"
-read -r -a target_arr <<< "$TARGETS"
-kbuild -j"$(nproc)" "${target_arr[@]}"
+echo "::group::Build bindeb-pkg"
+DEB_BUILD_OPTIONS="parallel=$(nproc)" kbuild -j"$(nproc)" bindeb-pkg
 echo "::endgroup::"
 
-# --- modules ---------------------------------------------------------------
-if [ "$PACKAGE_MODULES" = "1" ]; then
-  echo "::group::Package modules"
-  moddir="$ROOT/modules_out"
-  rm -rf "$moddir"
-  kbuild modules_install INSTALL_MOD_PATH="$moddir" INSTALL_MOD_STRIP=1
-  tar -C "$moddir" -czf "$OUT/modules.tar.gz" lib
-  echo "::endgroup::"
-fi
-
 # --- collect ---------------------------------------------------------------
-echo "::group::Collect artifacts"
-(
-  cd "$SRC"
-  shopt -s nullglob
-  read -r -a pattern_arr <<< "$ARTIFACTS"
-  for pattern in "${pattern_arr[@]}"; do
-    matched=0
-    for f in $pattern; do
-      matched=1
-      cp --parents "$f" "$OUT/"
-    done
-    if [ "$matched" = 0 ]; then
-      echo "::warning::artifact pattern matched nothing: $pattern"
-    fi
-  done
+echo "::group::Collect linux-image package"
+mapfile -t debs < <(
+  find "$ROOT" "$SRC" -maxdepth 1 -name 'linux-image-*.deb' \
+    ! -name '*-dbg_*' -print 2>/dev/null | sort -u
 )
+if [ "${#debs[@]}" -eq 0 ]; then
+  echo "::error::no linux-image-*.deb found under $ROOT or $SRC"
+  ls -la "$ROOT" | head -50 || true
+  exit 1
+fi
+for deb in "${debs[@]}"; do
+  cp -v "$deb" "$OUT/"
+done
 echo "::endgroup::"
 
 # --- summary ---------------------------------------------------------------
 {
-  echo "## Kernel build"
+  echo "## Kernel image build"
   echo ""
-  echo "- Branch: \`${GITHUB_REF_NAME:-?}\`"
   echo "- Upstream: \`${UPSTREAM_REPO:-?}\` @ \`${UPSTREAM_REF:-default}\`"
-  echo "- Arch: \`$ARCH\`"
-  echo "- Targets: \`$TARGETS\`"
   echo "- Config: \`$CONFIG\`"
+  echo "- Patches: \`${PATCHES:-none}\`"
+  echo "- Arch: \`$ARCH\`"
   echo "- Commit: \`${GITHUB_SHA:-?}\`"
   echo "- Artifact: \`${ARTIFACT_NAME:-?}\`"
+  if [ "$config_changed" = "1" ]; then
+    echo "- Note: \`make olddefconfig\` adjusted the submitted config; see the build log."
+  fi
+  echo ""
+  echo "Uploaded packages:"
+  for deb in "${debs[@]}"; do
+    echo "- \`$(basename "$deb")\`"
+  done
 } >> "${GITHUB_STEP_SUMMARY:-/dev/null}"
 
 ls -lh "$OUT"

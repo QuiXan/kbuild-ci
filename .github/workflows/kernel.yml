@@ -1,9 +1,9 @@
-name: Build kernel
+name: Build kernel image
 
 on:
   push:
     branches:
-      - '**'
+      - main
     paths:
       - 'build.env'
       - 'configs/**'
@@ -16,7 +16,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: kernel-build-${{ github.ref }}
+  group: kernel-build
   cancel-in-progress: true
 
 jobs:
@@ -34,9 +34,8 @@ jobs:
           set -euo pipefail
 
           if [ ! -f build.env ]; then
-            echo "::notice::build.env not found, skipping build"
-            echo "enabled=false" >> "$GITHUB_OUTPUT"
-            exit 0
+            echo "::error::build.env not found"
+            exit 1
           fi
 
           set -a
@@ -44,38 +43,64 @@ jobs:
           set +a
 
           if [ -z "${UPSTREAM_REPO:-}" ]; then
-            echo "::notice::UPSTREAM_REPO is empty (template branch), skipping build"
+            echo "::notice::UPSTREAM_REPO is empty in build.env; skipping build"
             echo "enabled=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
 
-          : "${CONFIG:?CONFIG must be set in build.env}"
-          if [ ! -f "$CONFIG" ]; then
-            echo "::error::Config file not found: $CONFIG"
+          if [ -z "${CONFIG:-}" ]; then
+            echo "::notice::CONFIG is empty in build.env; skipping build"
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          # 支持 owner/repo 或 GitHub URL，统一成 owner/repo 给 actions/checkout
+          repo="$UPSTREAM_REPO"
+          repo="${repo#https://github.com/}"
+          repo="${repo#http://github.com/}"
+          repo="${repo#git@github.com:}"
+          repo="${repo#github.com/}"
+          repo="${repo%/}"
+          repo="${repo%.git}"
+          if ! printf '%s' "$repo" | grep -Eq '^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$'; then
+            echo "::error::UPSTREAM_REPO must be owner/repo or a GitHub URL, got: $UPSTREAM_REPO"
             exit 1
+          fi
+
+          if [ ! -f "$CONFIG" ]; then
+            echo "::notice::Config file not found: $CONFIG; skipping build (add the config or update CONFIG in build.env)"
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            exit 0
           fi
           if ! grep -q '^CONFIG_' "$CONFIG"; then
             echo "::error::$CONFIG does not look like a kernel .config"
             exit 1
           fi
 
+          for patch in ${PATCHES:-}; do
+            if [ ! -f "$patch" ]; then
+              echo "::error::Patch file not found: $patch"
+              exit 1
+            fi
+          done
+
           {
             echo "ARCH=${ARCH:-arm64}"
             echo "CROSS_COMPILE=${CROSS_COMPILE:-}"
             echo "CONFIG=$CONFIG"
-            echo "TARGETS=${TARGETS:-Image.gz modules dtbs}"
-            echo "ARTIFACTS=${ARTIFACTS:-System.map .config}"
-            echo "PACKAGE_MODULES=${PACKAGE_MODULES:-0}"
-            echo "UPSTREAM_REPO=$UPSTREAM_REPO"
+            echo "PATCHES=${PATCHES:-}"
+            echo "UPSTREAM_REPO=$repo"
             echo "UPSTREAM_REF=${UPSTREAM_REF:-}"
           } >> "$GITHUB_ENV"
 
           echo "enabled=true" >> "$GITHUB_OUTPUT"
-          echo "upstream_repo=$UPSTREAM_REPO" >> "$GITHUB_OUTPUT"
+          echo "upstream_repo=$repo" >> "$GITHUB_OUTPUT"
           echo "upstream_ref=${UPSTREAM_REF:-}" >> "$GITHUB_OUTPUT"
 
-          slug="${GITHUB_REF_NAME//\//-}"
-          artifact_name="kernel-${slug}-${GITHUB_SHA::7}"
+          stem="${CONFIG##*/}"
+          stem="${stem%.*}"
+          stem="${stem//[^A-Za-z0-9._-]/_}"
+          artifact_name="linux-image-${stem}-${GITHUB_SHA::7}"
           echo "ARTIFACT_NAME=$artifact_name" >> "$GITHUB_ENV"
           echo "artifact_name=$artifact_name" >> "$GITHUB_OUTPUT"
 
@@ -101,18 +126,19 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             build-essential flex bison bc libssl-dev libelf-dev dwarves \
-            cpio zstd device-tree-compiler python3 gcc-aarch64-linux-gnu
+            cpio zstd lz4 device-tree-compiler python3 rsync \
+            dpkg-dev debhelper fakeroot kmod lsb-release xz-utils \
+            gcc-aarch64-linux-gnu
 
-      - name: Build
+      - name: Build kernel image package
         if: steps.meta.outputs.enabled == 'true'
         run: bash scripts/build.sh
 
-      - name: Upload artifacts
+      - name: Upload kernel image package
         if: steps.meta.outputs.enabled == 'true'
         uses: actions/upload-artifact@v4
         with:
           name: ${{ steps.meta.outputs.artifact_name }}
           path: out/
-          include-hidden-files: true
           if-no-files-found: error
           retention-days: 30
