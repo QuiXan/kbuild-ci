@@ -98,7 +98,8 @@ jobs:
           echo "upstream_ref=${UPSTREAM_REF:-}" >> "$GITHUB_OUTPUT"
 
           stem="${CONFIG##*/}"
-          stem="${stem%.*}"
+          stem="${stem%.config}"
+          stem="${stem%_defconfig}"
           stem="${stem//[^A-Za-z0-9._-]/_}"
           artifact_name="linux-image-${stem}-${GITHUB_SHA::7}"
           echo "ARTIFACT_NAME=$artifact_name" >> "$GITHUB_ENV"

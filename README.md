@@ -36,8 +36,9 @@ scripts/build.sh               打补丁 → olddefconfig → bindeb-pkg → 收
 4. 下载 artifact，名字是 `linux-image-<config 名>-<短 sha>`，里面只有
    `linux-image-*.deb`。
 
-当前仓库还没有 config，`build.env` 指向的 `configs/msm89x7.config` 不存在时
-CI 会跳过（绿色并显示 notice）；放好 config 后下次 push 会自动开始编译。
+当前仓库已有 `configs/trt-tl10_v7.1.3-r1_defconfig`，`build.env` 的 `CONFIG`
+指向它。新增 config 时把文件放进 `configs/`，改 `CONFIG` 一行即可；如果
+`CONFIG` 指向的文件不存在，CI 会跳过（绿色并显示 notice）。
 
 ## CI 做了什么
 
